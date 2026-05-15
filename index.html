@@ -1,0 +1,403 @@
+import {
+  Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
+  Header, Footer, AlignmentType, BorderStyle, WidthType, ShadingType,
+  VerticalAlign, TabStopType, LevelFormat, PageNumber
+} from 'docx'
+import { saveAs } from 'file-saver'
+
+// ── Colour palette ────────────────────────────────────────────────────────────
+const C = {
+  navy:    "1E3A5F",
+  blue:    "2E75B6",
+  lblue:   "EFF6FF",
+  white:   "FFFFFF",
+  gray:    "475569",
+  lgray:   "F8FAFC",
+  mint:    "F0FDF4",
+  amber:   "FFF7ED",
+  lavender:"FDF4FF",
+  skyblue: "DBEAFE",
+}
+
+const bdr  = (c="CBD5E1") => ({ style: BorderStyle.SINGLE, size: 1, color: c })
+const bdrs = (c="CBD5E1") => ({ top:bdr(c), bottom:bdr(c), left:bdr(c), right:bdr(c) })
+const noBdr = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }
+const noBdrs = { top:noBdr, bottom:noBdr, left:noBdr, right:noBdr }
+
+// ── Primitives ────────────────────────────────────────────────────────────────
+function p(text, opts={}) {
+  return new Paragraph({
+    alignment: opts.align || AlignmentType.LEFT,
+    spacing: { before: opts.before||40, after: opts.after||40 },
+    children: [new TextRun({
+      text: String(text||""),
+      bold:    opts.bold    || false,
+      italics: opts.italic  || false,
+      color:   opts.color   || "2C2C2C",
+      size:    opts.size    || 20,
+      font:    "Arial",
+    })]
+  })
+}
+
+function spacer() {
+  return new Paragraph({ spacing:{before:80,after:0}, children:[new TextRun("")] })
+}
+
+function cell(text, w, opts={}) {
+  const lines = String(text||"").split("\n").filter(Boolean)
+  return new TableCell({
+    borders:        bdrs(opts.borderColor || "CBD5E1"),
+    width:          { size: w, type: WidthType.DXA },
+    shading:        { fill: opts.fill || C.white, type: ShadingType.CLEAR },
+    margins:        { top:80, bottom:80, left:140, right:140 },
+    verticalAlign:  VerticalAlign.CENTER,
+    columnSpan:     opts.span || 1,
+    children: lines.length > 1
+      ? lines.map(line => new Paragraph({
+          spacing:{before:30,after:30},
+          children:[new TextRun({ text:line, bold:opts.bold||false,
+            color:opts.color||"2C2C2C", size:opts.size||20, font:"Arial" })]
+        }))
+      : [new Paragraph({
+          alignment: opts.align || AlignmentType.LEFT,
+          children:[new TextRun({ text:String(text||""), bold:opts.bold||false,
+            color:opts.color||"2C2C2C", size:opts.size||20, font:"Arial" })]
+        })]
+  })
+}
+
+const hCell = (txt, w, fill=C.navy) =>
+  cell(txt, w, { fill, bold:true, color:C.white, size:20 })
+
+function sectionRow(txt, totalW=9360) {
+  return new Table({
+    width:{size:totalW,type:WidthType.DXA}, columnWidths:[totalW],
+    rows:[new TableRow({ children:[hCell(txt, totalW)] })]
+  })
+}
+
+// ── Header / Footer shared ────────────────────────────────────────────────────
+function makeHeader(left, right) {
+  return new Header({ children:[
+    new Table({
+      width:{size:10080,type:WidthType.DXA}, columnWidths:[6200,3880],
+      rows:[new TableRow({ children:[
+        cell(left,  6200, {fill:C.navy, bold:true, color:C.white, size:18}),
+        cell(right, 3880, {fill:C.blue, color:C.white, size:16, align:AlignmentType.RIGHT}),
+      ]})]
+    })
+  ]})
+}
+
+function makeFooter(left) {
+  return new Footer({ children:[
+    new Paragraph({
+      border:{top:{style:BorderStyle.SINGLE,size:4,color:C.blue,space:4}},
+      spacing:{before:60},
+      tabStops:[{type:TabStopType.RIGHT, position:9360}],
+      children:[
+        new TextRun({text:left, size:16, font:"Arial", color:C.gray}),
+        new TextRun({text:"\tPage ", size:16, font:"Arial", color:C.gray}),
+        new TextRun({children:[PageNumber.CURRENT], size:16, font:"Arial", color:C.gray}),
+      ]
+    })
+  ]})
+}
+
+function pageProps() {
+  return {
+    page:{
+      size:{ width:12240, height:15840 },
+      margin:{ top:1080, right:1080, bottom:1080, left:1080 }
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// LESSON PLAN DOCX
+// ══════════════════════════════════════════════════════════════════════════════
+export async function downloadLessonPlanDocx(data, meta) {
+  const W = 9360
+  const children = []
+
+  // ── Unit header table ──────────────────────────────────────────────────────
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[1800,2880,1800,2880],
+    rows:[
+      new TableRow({ children:[
+        hCell("Subject",     1800), cell(meta.subject,   2880,{fill:C.lblue}),
+        hCell("Grade Level", 1800), cell(meta.grade,     2880,{fill:C.lblue}),
+      ]}),
+      new TableRow({ children:[
+        hCell(`Unit ${meta.unit}`, 1800), cell(meta.unitTitle, 2880,{fill:C.lblue}),
+        hCell("Time Frame",        1800), cell("5 Weeks",      2880,{fill:C.lblue}),
+      ]}),
+      new TableRow({ children:[
+        hCell("Facilitator", 1800),
+        cell(meta.facilitator, 7560, {fill:C.lblue, span:3}),
+      ]}),
+    ]
+  }))
+  children.push(spacer())
+
+  // ── Lessons ────────────────────────────────────────────────────────────────
+  ;(data.weeks||[]).forEach(week => {
+    ;(week.lessons||[]).forEach(lesson => {
+
+      // Week banner
+      children.push(new Table({
+        width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+        rows:[new TableRow({ children:[
+          cell(`Week ${week.weekNumber}  ${week.dateRange||""}`, W,
+            {fill:C.navy, bold:true, color:"93C5FD", size:20})
+        ]})]
+      }))
+
+      // Lesson title
+      children.push(new Table({
+        width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+        rows:[new TableRow({ children:[
+          cell(lesson.lessonTitle, W, {fill:C.lblue, bold:true, color:C.navy, size:20})
+        ]})]
+      }))
+
+      // Sections: label (left col) | content (right col)
+      const SECTIONS = [
+        ["Learning Objective", lesson.learningObjective, C.lblue,   C.navy,   "EEF6FF"],
+        ["Materials",          lesson.materials,          C.lgray,   C.navy,   C.white],
+        ["Preparation",        lesson.preparation,        C.lgray,   C.navy,   C.white],
+        ["Procedures",         lesson.procedures,         C.mint,    "14532D", "F0FFF4"],
+        ["Assessment",         lesson.assessment,         C.amber,   "7C2D12", "FFFBF0"],
+      ]
+      if (lesson.closure) SECTIONS.push(
+        ["Closure", lesson.closure, C.lavender, "581C87", "FDF4FF"]
+      )
+
+      SECTIONS.forEach(([label, content, labelFill, labelColor, contentFill]) => {
+        children.push(new Table({
+          width:{size:W,type:WidthType.DXA}, columnWidths:[2000,7360],
+          rows:[new TableRow({ children:[
+            cell(label,   2000, {fill:labelFill,   bold:true, color:labelColor}),
+            cell(content, 7360, {fill:contentFill}),
+          ]})]
+        }))
+      })
+
+      children.push(spacer())
+    })
+  })
+
+  const doc = new Document({
+    styles:{ default:{ document:{ run:{ font:"Arial", size:20 } } } },
+    sections:[{
+      properties: pageProps(),
+      headers:{ default: makeHeader(
+        `LESSON PLANS — ${meta.subject} — Unit ${meta.unit}`,
+        `${meta.facilitator} | ${meta.grade}`
+      )},
+      footers:{ default: makeFooter(
+        `${meta.subject} | Unit ${meta.unit} — ${meta.unitTitle}`
+      )},
+      children,
+    }]
+  })
+
+  const blob = await Packer.toBlob(doc)
+  saveAs(blob, `Lesson_Plan_Unit${meta.unit}_${meta.subject.replace(/\s+/g,"_")}.docx`)
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// UNIT PLAN DOCX
+// ══════════════════════════════════════════════════════════════════════════════
+export async function downloadUnitPlanDocx(data, meta) {
+  const W = 9360
+  const children = []
+
+  // ── Header table ───────────────────────────────────────────────────────────
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[1800,2880,1800,2880],
+    rows:[
+      new TableRow({ children:[
+        hCell("Subject",     1800), cell(meta.subject, 2880,{fill:C.lblue}),
+        hCell("Grade Level", 1800), cell(meta.grade,   2880,{fill:C.lblue}),
+      ]}),
+      new TableRow({ children:[
+        hCell(`Unit ${meta.unit}`, 1800), cell(meta.unitTitle,       2880,{fill:C.lblue}),
+        hCell("Time Frame",        1800), cell(`${meta.weeks} Weeks`,2880,{fill:C.lblue}),
+      ]}),
+      new TableRow({ children:[
+        hCell("Facilitator", 1800),
+        cell(meta.facilitator, 7560, {fill:C.lblue}),
+      ]}),
+      new TableRow({ children:[
+        hCell("UBD", 1800),
+        cell("Understanding by Design — planning from desired outcomes to design curriculum units, performance assessments, and classroom instruction.",
+          7560, {fill:C.lgray}),
+      ]}),
+    ]
+  }))
+  children.push(spacer())
+
+  // ── Statement of Inquiry + Concepts ───────────────────────────────────────
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+    rows:[new TableRow({ children:[
+      cell(`Statement of Inquiry: ${data.statementOfInquiry||""}`, W,
+        {fill:"E0EEFF", color:C.navy, bold:false})
+    ]})]
+  }))
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[3120,3120,3120],
+    rows:[new TableRow({ children:[
+      cell(`Key Concept:\n${data.keyConcept||""}`,       3120, {fill:C.lgray, color:C.navy}),
+      cell(`Related Concept:\n${data.relatedConcept||""}`,3120, {fill:C.lblue, color:C.navy}),
+      cell(`Global Context:\n${data.globalContext||""}`, 3120, {fill:C.lgray, color:C.navy}),
+    ]})]
+  }))
+  children.push(spacer())
+
+  // ── Stage 1 ────────────────────────────────────────────────────────────────
+  children.push(sectionRow("Stage 1 — Identifying Desired Results"))
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+    rows:[
+      new TableRow({children:[hCell("Standards", W)]}),
+      new TableRow({children:[cell(data.standards||"", W, {fill:C.lgray})]}),
+      new TableRow({children:[hCell("Students Learning Objective", W)]}),
+      new TableRow({children:[cell(data.learningObjectives||"", W)]}),
+    ]
+  }))
+
+  // Inquiry questions
+  const iqLines = [
+    "Factual:", ...(data.inquiryFactual||[]).map(q=>`  • ${q}`),
+    "Conceptual:", ...(data.inquiryConceptual||[]).map(q=>`  • ${q}`),
+    "Debatable:", ...(data.inquiryDebatable||[]).map(q=>`  • ${q}`),
+  ].join("\n")
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+    rows:[
+      new TableRow({children:[hCell("Inquiry Questions", W)]}),
+      new TableRow({children:[cell(iqLines, W, {fill:C.lgray})]}),
+    ]
+  }))
+  children.push(spacer())
+
+  // ── ESLRs ──────────────────────────────────────────────────────────────────
+  children.push(sectionRow("What PAIS ESLRs are addressed in this unit?"))
+  const eslrRows = [
+    ["Academic Achievers",                  data.eslrs?.academicAchievers||""],
+    ["Personally and Socially Well-Balanced",data.eslrs?.sociallyBalanced||""],
+    ["Effective Communicators",             data.eslrs?.effectiveCommunicators||""],
+    ["Artistically Aware and Involved",     data.eslrs?.artisticallyAware||""],
+    ["Physically Fit",                      data.eslrs?.physicallyFit||""],
+  ]
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[2800,6560],
+    rows: eslrRows.map(([k,v],i) => new TableRow({ children:[
+      cell(k, 2800, {fill:i%2===0?C.lgray:C.white, bold:true, color:C.navy}),
+      cell(v||"", 6560, {fill:i%2===0?C.lgray:C.white}),
+    ]}))
+  }))
+  children.push(spacer())
+
+  // ── Stage 2 ────────────────────────────────────────────────────────────────
+  children.push(sectionRow("Stage 2 — Learning Plan"))
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+    rows:[new TableRow({children:[hCell("Approaches to Learning (ATLs)", W)]})]
+  }))
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[3200,6160],
+    rows: (data.atl||[]).map((a,i) => new TableRow({ children:[
+      cell(`${i+1}. ${a.skill}`, 3200, {fill:i%2===0?C.lgray:C.white, color:C.navy, bold:true}),
+      cell(a.detail||"",         6160, {fill:i%2===0?C.lgray:C.white}),
+    ]}))
+  }))
+  children.push(spacer())
+
+  // Differentiation
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+    rows:[new TableRow({children:[hCell("Differentiation", W)]})]
+  }))
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[2400,6960],
+    rows:[
+      new TableRow({children:[
+        cell("Approaching level students",2400,{fill:C.lgray,bold:true,color:C.navy}),
+        cell(data.differentiation?.approaching||"",6960,{fill:C.lgray}),
+      ]}),
+      new TableRow({children:[
+        cell("On level students",2400,{bold:true,color:C.navy}),
+        cell(data.differentiation?.onLevel||"",6960),
+      ]}),
+      new TableRow({children:[
+        cell("Beyond level students",2400,{fill:C.lgray,bold:true,color:C.navy}),
+        cell(data.differentiation?.beyond||"",6960,{fill:C.lgray}),
+      ]}),
+    ]
+  }))
+  children.push(spacer())
+
+  // ── Weekly topics ──────────────────────────────────────────────────────────
+  children.push(sectionRow("Weekly Plan"))
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[1200,8160],
+    rows: (data.weeklyTopics||[]).map((wt,i) => new TableRow({ children:[
+      cell(`Week ${wt.week}`, 1200, {fill:i%2===0?C.skyblue:C.white, bold:true, color:C.navy}),
+      cell(wt.topic||"",      8160, {fill:i%2===0?"F0F7FF":C.white}),
+    ]}))
+  }))
+  children.push(spacer())
+
+  // ── Assessments ────────────────────────────────────────────────────────────
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[W],
+    rows:[
+      new TableRow({children:[hCell("Unit Formative Assessment", W)]}),
+      new TableRow({children:[cell(data.formativeAssessment||"", W, {fill:C.lgray})]}),
+      new TableRow({children:[hCell("Unit Summative Assessment", W)]}),
+      new TableRow({children:[cell(data.summativeAssessment||"", W)]}),
+    ]
+  }))
+  children.push(spacer())
+
+  // ── Stage 3 ────────────────────────────────────────────────────────────────
+  children.push(sectionRow("Stage 3 — Facilitator Reflection"))
+  children.push(new Table({
+    width:{size:W,type:WidthType.DXA}, columnWidths:[3120,3120,3120],
+    rows:[
+      new TableRow({children:[
+        hCell("Prior to facilitating the unit",  3120),
+        hCell("During facilitating",              3120),
+        hCell("After facilitating the unit",      3120),
+      ]}),
+      new TableRow({children:[
+        cell(data.facilitatorReflectionPrior||"", 3120, {fill:C.lgray}),
+        cell("What went right? What went wrong? What modifications were made?",
+          3120, {fill:C.white, color:C.gray}),
+        cell("[To be completed after the unit]",  3120, {fill:C.lgray, color:C.gray}),
+      ]}),
+    ]
+  }))
+
+  const doc = new Document({
+    styles:{ default:{ document:{ run:{ font:"Arial", size:20 } } } },
+    sections:[{
+      properties: pageProps(),
+      headers:{ default: makeHeader(
+        `UNIT PLAN — ${meta.subject} — Unit ${meta.unit}`,
+        `${meta.facilitator} | ${meta.grade}`
+      )},
+      footers:{ default: makeFooter(
+        `${meta.subject} | Unit ${meta.unit} — ${meta.unitTitle}`
+      )},
+      children,
+    }]
+  })
+
+  const blob = await Packer.toBlob(doc)
+  saveAs(blob, `Unit_Plan_Unit${meta.unit}_${meta.subject.replace(/\s+/g,"_")}.docx`)
+}
